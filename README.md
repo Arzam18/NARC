@@ -106,14 +106,19 @@ network still works.
 
 ## Originality
 
-NARC Genesys is an original engine. Its source code was written from scratch for this project. It is not a fork
-or clone of another engine, and it contains no code copied from other engines. Its network was trained only on
-positions labelled by my own engines (see Credits below). Like nearly every modern engine, it uses well-known,
-published techniques: alpha-beta search with aspiration windows, late move reductions, null-move and futility
-pruning, singular extensions, correction history, history-based move ordering (including history split by
-threatened squares), Lazy SMP, magic bitboards, and an NNUE evaluation with king and material buckets. These are
-written in my own code, and the network uses its own file format (DRNNUE03). Two parts follow Stockfish's design
-closely; they are credited below.
+- ✅ **Original code.** NARC Genesys was written from scratch for this project. It is not a fork or clone of another engine, and it contains no code copied from other engines.
+- ✅ **Own network and trainer.** The network uses my own file format (DRNNUE03) and was trained from random weights with my own training code. No other engine's network is used, converted or distilled.
+- ✅ **Every training label comes from my own engines.** All 249,162,734 scores in the training data of the 5.1 network come from 20,000-node searches by my own engines: NARC Genesys during its development (working name Makara, versions 0.1-0.9), NEXOR and CeylonDemon.
+- ✅ **No other engine's evaluations.** No Stockfish, Leela Chess Zero or other engine's evaluations or networks are used in training. The Stockfish evaluations that come with the Lichess cloud-evaluation database were discarded, and those positions are not part of the released network's training data.
+- ✅ **Openly licensed positions, fully disclosed.** Only the board positions were taken from outside sources (CC0 or CC-BY-4.0, credited below). The 249,162,734 training positions:
+  - 59.5% (148,279,287): self-play games of my own engines (NARC Genesys/Makara, NEXOR, CeylonDemon, DarkReality)
+  - 20.0% (49,873,556): Stockfish self-play games published by LAION (CC-BY-4.0)
+  - 14.9% (37,179,321): human games from the Lichess open database, 2018 (CC0)
+  - 5.6% (13,830,570): Stoofvlees self-play games (CC-BY-4.0)
+- ✅ **Game results disclosed.** The training target is 70% my engine's score and 30% the game's result. For the LAION and Lichess positions the result is that of the original game (Stockfish self-play or a human game); the Stoofvlees positions carry no result and train on my engine's score alone.
+- ✅ **Data chosen by testing.** Every data source was kept or dropped based on test games. Two sources that made the engine weaker were removed: Lichess puzzle and cloud-evaluation positions (-31 Elo) and a broad Lichess 2014-2025 sample (-26.5 Elo).
+- ✅ **Known techniques, my own implementation.** Like nearly every modern engine, NARC Genesys uses well-known, published techniques: alpha-beta search with aspiration windows, late move reductions, null-move and futility pruning, singular extensions, correction history, history-based move ordering (including history split by threatened squares), Lazy SMP, magic bitboards, and an NNUE evaluation with king and material buckets. They are written in my own code. Two parts follow Stockfish's design closely; they are credited below.
+- ✅ **AI-assisted development, disclosed.** Large language models were used as tools to speed up development. All key technical and strategic decisions behind the engine's playing strength were made by me, and every change was tested in games.
 
 ## Credits
 

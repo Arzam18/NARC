@@ -1,0 +1,32 @@
+NARC Singularity 6.1 — Android ARM64 NEON + DotProd port
+
+Ported the old Genesys Android acceleration approach to the new Singularity 6.1
+source without replacing the new DRNNUE08 Sentinel parser or changing engine
+search/evaluation logic.
+
+Changes:
+- Added AArch64 NEON incremental accumulator row-add and incremental update
+  kernels to src/nnue.cpp; preserves int16 wrapping semantics.
+- Added an exact baseline NEON SCReLU output dot-product kernel. Full signed
+  int16 weights are retained; no quantization is introduced.
+- Added an exact ARMv8.2 DotProd UDOT decomposition for the main SCReLU output.
+  It uses the new Sentinel parser's validated [-127,127] output weight range.
+- Kept x86 AVX2 and generic scalar paths intact. New pawn and king-pawn heads
+  remain on their portable source implementation.
+- Added Android-specific persistent pthread search workers with an explicit
+  4 MiB stack. Desktop std::thread behavior is unchanged.
+- Added a network validator for DRNNUE08 Sentinel shape, exact serialized size,
+  optional SHA-256, and signed-int8-compatible output heads.
+- Added Android NDK r27c / API 24 Bionic builds for baseline NEON and DotProd,
+  including 16 KiB ELF segment checks, Android linker checks, shared C++ runtime
+  checks, and disassembly checks for NEON/UDOT presence.
+- Added an Android compiler-generated recursive search stack audit.
+
+Network:
+- The uploaded Singularity 6.1 source ZIP did not include the trained network.
+- Do not use the 5.1 or 6.0 model as a substitute for the 6.1 DRNNUE08 model.
+- Supply the exact 6.1 network as networks/narc-sentinel.nnue, or use the
+  workflow_dispatch network_url input. SHA-256 validation is supported and
+  recommended.
+
+No trained network, placeholder network, build output, or test binary is included.

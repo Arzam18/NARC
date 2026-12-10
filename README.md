@@ -1,14 +1,73 @@
-# NARC Singularity
+<div align="center">
 
-<p align="center"><img src="assets/NARC_Singularity.jpeg" alt="NARC Singularity" width="640"></p>
+<img src="assets/logo.png" alt="NARC Engine logo" width="1613" height="978">
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Strength-3600%2B-brightgreen" alt="Strength: 3600+ blitz">
-  <img src="https://img.shields.io/badge/Homemade-orange" alt="Homemade">
-  <a href="https://github.com/Madushan996/NARC/releases/tag/v6.1"><img src="https://img.shields.io/badge/version-6.1-blue.svg" alt="Release"></a>
- <a href="https://github.com/Madushan996/NARC/releases"><img src="https://img.shields.io/github/downloads/Madushan996/NARC/total" alt="Downloads"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3"></a>
-</p>
+# NARC Chess Engine 
+
+
+
+
+
+### ♞ *Not All Real Computations* ♞
+
+**An original chess engine, written from scratch, with a neural network trained starting from random initialisation using a carefully curated, 
+small, high-quality dataset**
+
+![Version: 6.1](https://img.shields.io/badge/version-6.1-blue.svg)
+![approx strength: 3600+](https://img.shields.io/badge/CCRL%20approx%20rating(blitz)-3640-gold.svg)
+![Protocol: UCI](https://img.shields.io/badge/protocol-UCI-success.svg)
+![Platform: Windows](https://img.shields.io/badge/platform-Windows%20x64-0078D6.svg)
+
+
+
+
+
+</div>
+
+---
+
+## About
+
+NARC is an original UCI chess engine built entirely from scratch. Aim of this project is to use AI powered 
+R & D process to find the limits of chess engine development. AI was a helpful tool that helped the engine to
+cross  3300,  but since then, the strength came as a result of my own experimentations. 
+No borrowed code, and no borrowed network. The trainer and the Neural network architecture 
+also my own. NARC engine also prioratize the data efficiency, and the lastest version managed to 
+score positively against engines that contains NNUEs trained on ten time more data. 
+
+
+## Versions
+
+The version 4.1 (NARC NEXT version) has a rating of 3323 according to the  CCRL 40/15 list. 
+The version 5.1 (NARC Genesys version ) has a provisional rating of 3402 and it is stil being tested by CCRL
+The version 5.5 (NARC Genesys without bugs) is the bug fixed version of 5.1, it has the same strength as 5.1 in STC but 
+about 100 points stronger in very long time controls (Specially in slow blitz and Rapid). This is due to the fact that earlier 5.1 
+version judges the completely drawn endgames incorrectly and blunders the game away.  The version 6.1 (NARC Singularity 6.1)
+is the current strongest version, Not yet tested. 
+
+
+| Engine | Rating (CCRL Blitz) | Official CCRL (40/15) rating |
+|---|---|---| 
+| `NARC Engine` | 2950 (approx)  | Not published for Testing |
+| `NARC NEXT 4.1 ` | 3400 (approx) | 3320 (rank #168 )| 
+| `NARC Atlas 4.5` | 3500 (approx) | Private | 
+| `NARC Genesys 5.1 ` | 3608 (approx)| 3430 (provisional) | 
+| `NARC Singularity 6.1 ` | 3643 (approx) | Pending | 
+
+
+
+## Engine originality and dataset (Version 6.1) 
+
+- **Code** :- Original engine created from sratch with the help of AI assistance. 
+- **NNUE** :- Trained from sratch starting from random weights , using my own trainer and a NNUE architecture that I came up with. 
+- **Dataset(Latest 6.1 version)** :- Custom 1.2B dataset. 
+   It contains 
+    1. Engines own Selfplay games ( HCE version upto NARC Genesys)  
+    2. Positions from Engine games, which were relabelled by previous versions of NARC engine
+    3. Positions labelled by CeylonDemon engine and its development versions.
+    4. LIchess game positions (Human games), they were relabelled by NARC Engine.
+    5. Lichess game positions (Human games) which were annotated by stockfish. 
+    (This portion of the dataset was only rescaled by NARC engine, leaving stockfish annotations as it is  ) 
 
 
 ## What's new in 6.1
@@ -20,9 +79,14 @@
   - The draw head is still stored but untrained; it does not affect play.
 - **Against NARC Singularity 6.0: +24.6 +- 12.6 Elo** (SPRT, 764 games at 8+0.08; same search, only the network
   differs).
+- **About 3643 +- 12 CCRL Blitz** in the gauntlet (6.0: 3628 +- 13).
+- 6.0's network is kept as `networks/narc-sentinel-6.0.nnue` (loads with `EvalFile`).
+- Default `Hash` is now 256 MB (was 16 MB), better for long time controls when the GUI does not set it; `bench`
+  always uses 16 MB, so its signature stays comparable.
+- Bench signature: 1,048,492 nodes at depth 12.
 
 
-## What's new in 6.0 (unreleased)
+## What's new in 6.0
 
 - **The Sentinel network (format DRNNUE08)**, designed to avoid losses and to play concrete chess, with no hidden
   layers:
@@ -57,69 +121,33 @@
 - **Training data:** 270M positions, every label from my own engines (5.1: 249M).
 - **Training:** until the validation loss stopped improving (16 epochs).
 
+### Other
+- **Default `Hash` is 256 MB** (5.1: 16 MB), better for long time controls when the GUI does not set it.
 
-## What's new in 5.1
+### Strength (8+0.08, one thread)
+| Test | Result |
+|---|---|
+| Against NARC Genesys 5.1 (SPRT, 1,396 games) | **+11.5 ± 10.0 Elo** |
+| Gauntlet against nine CCRL-rated engines (CCRL Blitz scale) | **3601 ± 10** (5.1: 3608 ± 9) |
 
-NARC Genesys 5.1 is a small update, released two days after 5.0. During long time control testing after the 5.0
-release, I found that the engine misjudged some positions and lost games because of it, mostly in longer games.
-5.1 aims to fix this with a more accurate evaluation and better move ordering. The Elo figures below were
-measured at a short time control (8+0.08); results at longer time controls are still being collected.
-
-- **A wider network:** 1024 neurons per perspective instead of 256, trained from scratch on the same 249M positions
-  as 5.0, with the same labels from my own engines. It evaluates positions more accurately (validation loss
-  0.014254 against 5.0's 0.014808) but runs 25-40% slower; CPUs with a large cache lose the least speed.
-- **ThreatHist:** the history that orders quiet moves is kept separately depending on whether the moving piece's
-  square and its destination square are attacked, so better moves are tried first (+13.2 +- 12.7 Elo on its own,
-  892 games). `setoption name ThreatHist value false` gives the 5.0 search back.
-
-## Build
-
-```bash
-./build.sh native build/narc-genesys.exe   # targets: native, avx512, bmi2 (PEXT), avx2, sse42, generic, debug
-./release.sh                               # every target into release/NARC-Genesys-5.1/, checked and zipped
-```
-
-Requires g++ 12 or newer (MSYS2 UCRT64 on Windows). The network `networks/narc-genesys.nnue` (DRNNUE03,
-768 x 16 king buckets -> 1024 x 2 -> 8 output buckets, trained on 249M positions) is embedded in the executable;
-`NET=<file>` picks another. Networks of any hidden width of 256, 512, 768 or 1024 load with `EvalFile`, so 5.0's
-network still works.
-
-
-## Versions
-
-
-The version 4.1 (NARC NEXT version) has a rating of 3321 according to the  CCRL 40/15 list. 
-The version 5.1 (NARC Genesys version ) has a provisional rating of 3419 and it is stil being tested by CCRL
-The version 5.5 (NARC Genesys without bugs) is the bug fixed version of 5.1, it has the same strength as 5.1 in STC but 
-about 100 points stronger in very long time controls (Specially in slow blitz and Rapid). This is due to the fact that earlier 5.1 
-version judges the completely drawn endgames incorrectly and blunders the game away. 
-The version 6.1 (NARC Singularity 6.1) is the current strongest version, Not yet tested. 
-
-
-| Engine | Rating (CCRL Blitz) | Official CCRL (40/15) rating |
-|---|---|---| 
-| `NARC Engine` | 2950 (approx)  | Not published for Testing |
-| `NARC NEXT 4.1 ` | 3400 (approx) | 3320 (rank #168 )| 
-| `NARC Atlas 4.5` | 3500 (approx) | Private | 
-| `NARC Genesys 5.1 ` | 3608 (approx)| 3419 (provisional) | 
-| `NARC Singularity 6.1 ` | 3643 (approx) | ______| 
+At short time controls 5.5 is about as strong as 5.1. The search fixes target long games, where 5.1 could
+misjudge drawn endgames; the gain at long time controls has not been measured yet.
 
 
 
-## Originality (Version 6.1)
+## Download & use
 
-- **Code** :- Original engine created from sratch with the help of AI assistance. In 2026 this would be the new normal for chess engine development and I found that most of the top engines, now use AI assistance for the development(Also found that authors of those engines don't disclose AI usage in their readMes, and some actively trying to hide the AI usage)
-- **Contribution** :-  All the decisions that led to the strength gain since version 4.1 are all mine and a result of my own experimental work. 
-- **NNUE** :- Trained from sratch starting from random weights , using my own trainer and a NNUE architecture that I came up with. 
-- **Dataset(Latest 6.1 version)** :- Custom 1.2B dataset. 
-   It contains 
-    1. Engines own Selfplay games ( HCE version upto NARC Genesys)  
-    2. Positions from Engine games, which were relabelled by previous versions of NARC engine
-    3. Positions labelled by CeylonDemon engine and its development versions.
-    4. LIchess game positions (Human games), they were relabelled by NARC Engine.
-    5. Lichess game positions (Human games) which were annotated by stockfish. 
-    (This portion of the dataset was only rescaled by NARC engine, leaving stockfish annotations as it is  ) 
+1. Download **`NARC-Engine.exe`** from this repository (or the Releases page).
+2. In your UCI chess GUI (Arena, Cute Chess, BanksiaGUI, ChessBase, …):
+   **Install New Engine → select `NARC-Engine.exe` → protocol UCI.**
+3. For full strength, set the **`Threads`** option to your CPU core count.
 
+### UCI options
+
+| Option        | Default   | Meaning                                   |
+|---------------|-----------|-------------------------------------------|
+| Threads       | 1         | Search threads — set to your core count   |
+| Hash          | 256       | Transposition table size (MB)             |
 
 
 ## NNUE Architecture
@@ -141,13 +169,28 @@ compositions.
 
 
 
-### UCI options
+## Android ARM64 builds (community port)
 
-| Option        | Default   | Meaning                                   |
-|---------------|-----------|-------------------------------------------|
-| Threads       | 1         | Search threads — set to your core count   |
-| Hash          | 256       | Transposition table size (MB)             |
+The Android port provides two separate Bionic executables:
 
+- **ARM64 NEON:** baseline ARMv8-A Advanced SIMD, suitable for broad 64-bit Android compatibility.
+- **ARM64 DotProd:** ARMv8.2-A with `UDOT`; install only on devices that support the DotProd CPU feature.
+
+Both variants use Android NDK r27c, API 24, 16 KB ELF load-segment alignment, and a statically linked C++ runtime. The engine's embedded network must be the NARC 6.1 DRNNUE08 Sentinel network. Place it at `networks/narc-sentinel.nnue`, or provide its direct download URL and SHA-256 when manually dispatching `.github/workflows/android.yml`. The workflow validates the network header, layout, exact serialized size, and output-weight ranges before compiling.
+
+On Android, each persistent search worker is created with a 4 MiB pthread stack. Desktop thread creation is unchanged. The baseline NEON and DotProd executables are separate because the latter contains `UDOT` instructions and requires CPU support.
+
+Build locally with an installed Android NDK:
+
+```bash
+ANDROID_NDK_HOME=/path/to/android-ndk-r27c \
+NET=networks/narc-sentinel.nnue \
+bash scripts/build-android.sh all
+```
+
+## License
+
+NARC Series of Engines are free software under the GNU General Public License v3 or later. See See [LICENSE](LICENSE).
 
 ## Credits
 
@@ -160,8 +203,4 @@ compositions.
   
 - Data credit: the Lichess fishnet-evals licence (CC0) 
 
-- [Chess Programming Wiki](https://www.chessprogramming.org/Perft_Results).
 
-## License
-
-NARC Series of Engines are free software under the GNU General Public License v3 or later. See See [LICENSE](LICENSE).

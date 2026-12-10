@@ -13,6 +13,12 @@
 #include <cstring>
 #include <iostream>
 #include <sstream>
+#if defined(__ANDROID__)
+#include <exception>
+#endif
+#if defined(__ANDROID__)
+#include <system_error>
+#endif
 
 #include "io.h"
 #include "movegen.h"
@@ -139,7 +145,22 @@ Searcher::Searcher(int id, SharedSearch& shared)
     : id_(id), shared_(shared), stop_flag_(shared.stop), limits_(shared.limits), options_(shared.options),
       tm_(shared.tm) {
     history_.clear();
+#if defined(__ANDROID__)
+    // Android's default pthread stack can be too small for a long recursive search.
+    // Searcher state/history/PV arrays are heap-resident (Searcher itself is make_unique'd); this
+    // explicit 4 MiB stack is for recursive search frames and their bounded local temporaries.
+    constexpr size_t ANDROID_SEARCH_STACK_SIZE = 4u * 1024u * 1024u;
+    pthread_attr_t attr;
+    int rc = pthread_attr_init(&attr);
+    if (rc != 0) throw std::system_error(rc, std::generic_category(), "pthread_attr_init");
+    rc = pthread_attr_setstacksize(&attr, ANDROID_SEARCH_STACK_SIZE);
+    if (rc == 0) rc = pthread_create(&thread_, &attr, &Searcher::android_worker_entry, this);
+    pthread_attr_destroy(&attr);
+    if (rc != 0) throw std::system_error(rc, std::generic_category(), "create Android search worker");
+    thread_started_ = true;
+#else
     thread_ = std::thread([this] { worker_loop(); });
+#endif
 }
 
 Searcher::~Searcher() {
@@ -150,8 +171,23 @@ Searcher::~Searcher() {
         quit_ = true;
     }
     cv_.notify_all();
+#if defined(__ANDROID__)
+    if (thread_started_) {
+        const int rc = pthread_join(thread_, nullptr);
+        if (rc != 0) std::terminate();
+        thread_started_ = false;
+    }
+#else
     thread_.join();
+#endif
 }
+
+#if defined(__ANDROID__)
+void* Searcher::android_worker_entry(void* arg) {
+    static_cast<Searcher*>(arg)->worker_loop();
+    return nullptr;
+}
+#endif
 
 void Searcher::worker_loop() {
     std::unique_lock<std::mutex> lock(mutex_);

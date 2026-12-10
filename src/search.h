@@ -10,6 +10,9 @@
 #include <memory>
 #include <thread>
 #include <vector>
+#if defined(__ANDROID__)
+#include <pthread.h>
+#endif
 
 #include "history.h"
 #include "nnue.h"
@@ -174,6 +177,9 @@ public:
 private:
     void run();
     void worker_loop();   // the persistent search thread: waits for start(), runs, repeats
+#if defined(__ANDROID__)
+    static void* android_worker_entry(void* arg);
+#endif
     int search(int alpha, int beta, int depth, int ply, bool cutnode);
     int qsearch(int alpha, int beta, int ply);
     bool should_stop();
@@ -199,7 +205,12 @@ private:
     Position pos_;
     nnue::Evaluator eval_;
     History history_;
+#if defined(__ANDROID__)
+    pthread_t thread_{};
+    bool thread_started_ = false;
+#else
     std::thread thread_;
+#endif
     std::mutex mutex_;
     std::condition_variable cv_;
     bool searching_ = false, quit_ = false;

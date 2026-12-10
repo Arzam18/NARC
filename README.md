@@ -1,11 +1,11 @@
-# NARC Genesys
+# NARC Singularity
 
 <p align="center"><img src="assets/NARC_Singularity.jpeg" alt="NARC Singularity" width="640"></p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Strength-3600%2B-brightgreen" alt="Strength: 3600+ blitz">
   <img src="https://img.shields.io/badge/Homemade-orange" alt="Homemade">
-  <a href="https://github.com/Madushan996/NARC/releases/tag/v6.1"><img src="https://img.shields.io/github/v/release/Madushan996/NARC" alt="Release"></a>
+  <a href="https://github.com/Madushan996/NARC/releases/tag/v6.1"><img src="https://img.shields.io/badge/version-6.1-blue.svg" alt="Release"></a>
  <a href="https://github.com/Madushan996/NARC/releases"><img src="https://img.shields.io/github/downloads/Madushan996/NARC/total" alt="Downloads"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3"></a>
 </p>

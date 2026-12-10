@@ -10,50 +10,53 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3"></a>
 </p>
 
-## NARC Genesys 5.1 Fix
 
-🔴 **During long time control testing, I have found that version 5.0 
-      misjudges some positions.
-      This quick update is mainly to address that issue.
-      More information about the fix which 
-      includes retraining a bigger 
-      network given below** 👇 
+## What's new in 6.1
+
+- **The network trained again with a simpler recipe**: the same Sentinel architecture (DRNNUE08) and the same
+  dataset as 6.0 , with the plain squared-error loss, no game-result or draw targets and no weight averaging.
+  - Experiments EXP-08 and EXP-09 showed that 6.0's recipe, not the architecture, held the network back.
+  - Validation loss 0.014212 (6.0's network: 0.014728).
+  - The draw head is still stored but untrained; it does not affect play.
+- **Against NARC Singularity 6.0: +24.6 +- 12.6 Elo** (SPRT, 764 games at 8+0.08; same search, only the network
+  differs).
 
 
-UCI chess engine by Madushan Dissanayake, Sri Lanka
+## What's new in 6.0 (unreleased)
 
-NARC Genesys is the next major public release of my NARC engine project (the previous release was NARC NEXT
-4.1). The purpose of this project is to create a highly optimized and efficient chess engine from scratch, with
-some AI help. It was carried out as an individual project, and it helped me get into chess engine development.
-During development I gathered a lot of knowledge about engines and gained a good understanding of the factors
-that contribute to a chess engine's strength. With AI assistance I was able to test hundreds of ideas very
-quickly, within a span of just three months. Every idea was tested with SPRT matches, and most of them had to be
-rejected. Many of the early tests were done without a proper understanding of what I was doing, and they wasted
-a lot of compute in the early stages of the project. In my tests, the main strength improvements came from
-choosing high-quality training data and from optimizing the NNUE architecture.
+- **The Sentinel network (format DRNNUE08)**, designed to avoid losses and to play concrete chess, with no hidden
+  layers:
+  - a Twin-Lane first layer (768 shared + 256 king-bucketed units per side);
+  - a pawn-structure lane (64 units, cached by pawn key);
+  - a king-pawn lane (32 units: pawn shelter, pawn storms and king files; passed-pawn races against the enemy
+    king and escorts by the own king), cached by pawn key and king squares;
+  - 32 output buckets by piece count and pawn formation;
+  - a draw head stored for future loss-aversion work (not used in play).
 
-NARC Genesys is completely rewritten and can be considered a full re-implementation of the original NARC engine.
-It went through a process of iterative self-improvement, starting from a hand-crafted evaluation (HCE). The
-final NNUE was trained on a mixture of high-quality, filtered training positions: positions from the engine's own
-self-play, and positions taken from licensed data sources. To prevent any knowledge distillation from other
-authors' engines, the positions were relabelled by my own engines, mostly by NARC Genesys itself during its
-development. Obtaining high-quality and diverse data was one of the primary objectives of this project. Human
-games from Lichess were also used, but only filtered, high-quality positions went into the final corpus, and
-they were relabelled by the best version of the engine at that point.
 
-This is an individual project carried out in a compute-constrained environment, so using compute resources
-efficiently was one of the biggest challenges. Development followed an iterative cycle. The first NNUE was
-trained on only 1M self-play positions, and it outperformed the HCE version by roughly 100 Elo. The same process
-was then repeated with the dataset growing step by step. The label quality of each new corpus also improved,
-because each time a newer, stronger version was used to produce self-play data or to relabel the data.
 
-The networks of most other 3500+ engines are trained on billions, or even hundreds of billions, of positions.
-NARC Genesys was trained on only about 249M high-quality positions, and yet it competes with those engines:
-its estimated strength is about 3600 on the CCRL Blitz scale. The engine has not yet hit a strength wall;
-further development is currently limited by access to compute resources and by my own understanding.
+## What's new in 5.5 (compared with 5.1)
 
-Estimated strength: about 3608 CCRL Blitz (gauntlet against nine CCRL-rated engines at 8+0.08, 1,980 games).
-Against NARC Genesys 5.0: +29.9 +- 13.8 Elo (SPRT, 756 games at 8+0.08).
+### Search (long-time-control fixes)
+
+- **Correction history fixed:** in long games 5.1 could lock its evaluation at 0.00 in endgames it was losing.
+  5.5 no longer learns corrections from draw scores, caps each correction at 1.28 pawns (5.1: about 4 pawns),
+  and lets old corrections fade after every move.
+- **Threefold repetition** is counted with the real game history, not only the current search line.
+- **Null-move verification:** deep null-move cutoffs are verified, which guards against zugzwang mistakes.
+- **Syzygy endgame tablebases** (UCI option `SyzygyPath`; probing code: Fathom, MIT licence).
+
+### Network: Pawn-Lane (format DRNNUE07)
+- **Twin-Lane first layer:** 768 neurons shared by every king position + 256 neurons for 16 king buckets, per side
+  (3.7M weights; 5.1's network had 12.6M).
+- **Pawn lane (64 neurons):** passed, isolated, doubled, backward and connected pawns, and open files. It depends only
+  on the pawns, so it is computed once per pawn structure and cached: almost free during search.
+- **32 output buckets** by piece count and pawn formation (closed, semi-closed, open, very open), so piece values
+  depend on the pawn structure (5.1: 8 buckets by piece count).
+- **No hidden layers**, so it is about as fast as 5.1's network.
+- **Training data:** 270M positions, every label from my own engines (5.1: 249M).
+- **Training:** until the validation loss stopped improving (16 epochs).
+
 
 ## What's new in 5.1
 
@@ -84,56 +87,81 @@ network still works.
 
 ## Versions
 
+
+The version 4.1 (NARC NEXT version) has a rating of 3321 according to the  CCRL 40/15 list. 
+The version 5.1 (NARC Genesys version ) has a provisional rating of 3419 and it is stil being tested by CCRL
+The version 5.5 (NARC Genesys without bugs) is the bug fixed version of 5.1, it has the same strength as 5.1 in STC but 
+about 100 points stronger in very long time controls (Specially in slow blitz and Rapid). This is due to the fact that earlier 5.1 
+version judges the completely drawn endgames incorrectly and blunders the game away. 
+The version 6.1 (NARC Singularity 6.1) is the current strongest version, Not yet tested. 
+
+
 | Engine | Rating (CCRL Blitz) | Official CCRL (40/15) rating |
 |---|---|---| 
 | `NARC Engine` | 2950 (approx)  | Not published for Testing |
 | `NARC NEXT 4.1 ` | 3400 (approx) | 3320 (rank #168 )| 
 | `NARC Atlas 4.5` | 3500 (approx) | Private | 
-| `NARC Genesys 5.0 ` | 3600 (approx)| Pending | 
-| `NARC Genesys 5.1 ` | 3608 (approx)| Pending | 
+| `NARC Genesys 5.1 ` | 3608 (approx)| 3419 (provisional) | 
+| `NARC Singularity 6.1 ` | 3643 (approx) | ______| 
 
 
 
+## Originality (Version 6.1)
 
-## Commands
+- **Code** :- Original engine created from sratch with the help of AI assistance. In 2026 this would be the new normal for chess engine development and I found that most of the top engines, now use AI assistance for the development(Also found that authors of those engines don't disclose AI usage in their readMes, and some actively trying to hide the AI usage)
+- **Contribution** :-  All the decisions that led to the strength gain since version 4.1 are all mine and a result of my own experimental work. 
+- **NNUE** :- Trained from sratch starting from random weights , using my own trainer and a NNUE architecture that I came up with. 
+- **Dataset(Latest 6.1 version)** :- Custom 1.2B dataset. 
+   It contains 
+    1. Engines own Selfplay games ( HCE version upto NARC Genesys)  
+    2. Positions from Engine games, which were relabelled by previous versions of NARC engine
+    3. Positions labelled by CeylonDemon engine and its development versions.
+    4. LIchess game positions (Human games), they were relabelled by NARC Engine.
+    5. Lichess game positions (Human games) which were annotated by stockfish. 
+    (This portion of the dataset was only rescaled by NARC engine, leaving stockfish annotations as it is  ) 
 
-| Command | Purpose |
-|---|---|
-| `narc-genesys bench [depth]` | fixed-depth search over 12 positions; the node total is the search signature (1,146,093 at depth 12) |
-| `narc-genesys perftsuite` | perft on 7 standard positions with known counts (exit code 1 on any mismatch) |
-| `narc-genesys perft <depth>` | perft divide from the start position |
-| UCI: `d`, `eval`, `perft <depth>`, `bench [depth]` | board and key, evaluation, divide, bench |
 
-## Originality
 
-- ✅ **Original code.** NARC Genesys was written from scratch for this project. It is not a fork or clone of another engine, and it contains no code copied from other engines.
-- ✅ **Own network and trainer.** The network uses my own file format (DRNNUE03) and was trained from random weights with my own training code. No other engine's network is used, converted or distilled.
-- ✅ **Every training label comes from my own engines.** All 249,162,734 scores in the training data of the 5.1 network come from 20,000-node searches by my own engines: NARC Genesys during its development (working name Makara, versions 0.1-0.9), NEXOR and CeylonDemon.
-- ✅ **No other engine's evaluations.** No Stockfish, Leela Chess Zero or other engine's evaluations or networks are used in training. The Stockfish evaluations that come with the Lichess cloud-evaluation database were discarded, and those positions are not part of the released network's training data.
-- ✅ **Openly licensed positions, fully disclosed.** Only the board positions were taken from outside sources (CC0 or CC-BY-4.0, credited below). The 249,162,734 training positions:
-  - 59.5% (148,279,287): self-play games of my own engines (NARC Genesys/Makara, NEXOR, CeylonDemon, DarkReality)
-  - 20.0% (49,873,556): Stockfish self-play games published by LAION (CC-BY-4.0)
-  - 14.9% (37,179,321): human games from the Lichess open database, 2018 (CC0)
-  - 5.6% (13,830,570): Stoofvlees self-play games (CC-BY-4.0)
-- ✅ **Game results disclosed.** The training target is 70% my engine's score and 30% the game's result. For the LAION and Lichess positions the result is that of the original game (Stockfish self-play or a human game); the Stoofvlees positions carry no result and train on my engine's score alone.
-- ✅ **Data chosen by testing.** Every data source was kept or dropped based on test games. Two sources that made the engine weaker were removed: Lichess puzzle and cloud-evaluation positions (-31 Elo) and a broad Lichess 2014-2025 sample (-26.5 Elo).
-- ✅ **Known techniques, my own implementation.** Like nearly every modern engine, NARC Genesys uses well-known, published techniques: alpha-beta search with aspiration windows, late move reductions, null-move and futility pruning, singular extensions, correction history, history-based move ordering (including history split by threatened squares), Lazy SMP, magic bitboards, and an NNUE evaluation with king and material buckets. They are written in my own code. Two parts follow Stockfish's design closely; they are credited below.
-- ✅ **AI-assisted development, disclosed.** Large language models were used as tools to speed up development. All key technical and strategic decisions behind the engine's playing strength were made by me, and every change was tested in games.
+## NNUE Architecture
+
+I tested over 20 different NNUE architectures since the start of this project.
+I came up with the following architecture incrementally as a result of patching 
+the weaknesses of each version of the engine.
+
+One of the main objectives of this project is to find the most efficient 
+NNUE architecture for a limited dataset and the following is the best one so
+far (which works with dataset composition created for this project). 
+
+The effectiveness of the architecture directly linked to the dataset composition
+so, it is unsure about the effectiveness of this architecture on other dataset 
+compositions. 
+
+|
+<img src="assets/Sentinel_arch.png" alt="NARC Engine logo" width="854" height="775">
+
+
+
+### UCI options
+
+| Option        | Default   | Meaning                                   |
+|---------------|-----------|-------------------------------------------|
+| Threads       | 1         | Search threads — set to your core count   |
+| Hash          | 256       | Transposition table size (MB)             |
+
 
 ## Credits
 
-- **Stockfish** ([official-stockfish/Stockfish](https://github.com/official-stockfish/Stockfish), GPL-3.0): the
+- Stockfish ([official-stockfish/Stockfish](https://github.com/official-stockfish/Stockfish), GPL-3.0): the
   transposition-table replacement scheme (three 10-byte entries per 32-byte bucket, generation ageing) and the
-  static exchange evaluation (`see_ge`) follow Stockfish's design. They are re-implemented in my own code. No
-  Stockfish source code, network or evaluation scores are used.
-- **Training positions.** Every score in the training data was produced by my own engines (mostly NARC Genesys
-  during its development, and my earlier engines NEXOR, CeylonDemon and DarkReality). The board positions come
-  from these sources:
-  - self-play games of NARC Genesys and of my earlier engines;
-  - **Lichess open database** ([database.lichess.org](https://database.lichess.org), CC0): filtered, high-quality
-    positions from human games. Only the board positions and game results were taken;
-  - **Stockfish self-play games published by LAION** (CC-BY-4.0): board positions and the games' results. The
-    positions were rescored by my own engine; no Stockfish evaluations are used;
-  - **Stoofvlees self-play games** (CC-BY-4.0): board positions only, scored by my own engine.
-- The perft reference positions used by `perftsuite` (and by part of `bench`) are from the
-  [Chess Programming Wiki](https://www.chessprogramming.org/Perft_Results).
+  static exchange evaluation (`see_ge`) follow Stockfish's design; they are re-implemented in my own code.
+
+- Piece-square table values: the public **PeSTO** tables by **Ronald Friederich**
+  (RofChade).
+  
+- Data credit: the Lichess fishnet-evals licence (CC0) 
+
+- [Chess Programming Wiki](https://www.chessprogramming.org/Perft_Results).
+
+## License
+
+NARC Series of Engines are free software under the GNU General Public License v3 or later. See See [LICENSE](LICENSE).

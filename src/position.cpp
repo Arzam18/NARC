@@ -375,11 +375,14 @@ void Position::unmake_null() {
     ply_--;
 }
 
-bool Position::is_repetition() const {
+bool Position::is_repetition(int search_ply) const {
     const StateInfo& st = states_[ply_];
-    int limit = std::min(st.halfmove, st.plies_from_null);
-    for (int back = 4; back <= limit && back <= ply_; back += 2)
-        if (states_[ply_ - back].key == st.key) return true;
+    const int limit = std::min(st.halfmove, st.plies_from_null);
+    int prior_matches = 0;
+    for (int back = 4; back <= limit && back <= ply_; back += 2) {
+        if (states_[ply_ - back].key != st.key) continue;
+        if (back < search_ply || ++prior_matches == 2) return true;
+    }
     return false;
 }
 

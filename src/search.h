@@ -35,6 +35,33 @@ struct TuneParams {             // SPSA value; hand-set value (0.5-0.11) in brac
     int hist_prune = 2043;      // (2200) history pruning: hist < -hist_prune * depth
     int sing_margin = 24;       // (24)   double extension when the singular search fails this far below
     int lmr_hist = 6859;        // (7000) LMR: r -= clamp(hist / lmr_hist, -2, 2)
+    // Constants that were fixed in the code until 5.2-dev (values unchanged, so the search is identical; exposed for
+    // SPSA with the fast TLH network). Time management is deliberately not here: an SPSA at a short time control
+    // would tune it for that time control.
+    int rfp_depth = 8;          // reverse futility pruning up to this depth
+    int razor_base = 220;       // razoring: eval + razor_base + razor_mul * depth < alpha, up to depth 3
+    int razor_mul = 230;
+    int nmp_base = 3;           // null move: R = nmp_base + depth / nmp_depth_div + min((eval - beta) / nmp_div, 3)
+    int nmp_depth_div = 3;
+    int lmp_base = 3;           // late move pruning: quiets after (lmp_base + depth^2) / (2 - improving) moves
+    int fut_depth = 8;          // quiet futility pruning up to this depth
+    int hist_prune_depth = 4;   // history pruning up to this depth
+    int see_depth = 8;          // quiet and capture SEE pruning up to this depth
+    int iir_depth = 4;          // internal iterative reduction from this depth
+    int lmr_depth = 3;          // late move reductions from this depth
+    int sing_depth = 7;         // singular extension from this depth
+    int sing_beta_mul = 2;      // singular beta = tt score - sing_beta_mul * depth
+    int pc_margin = 190;        // ProbCut (switch ProbCut, off by default): beta + pc_margin - pc_imp * improving
+    int pc_imp = 60;
+    int asp_delta = 18;         // aspiration window half-width at the first try (helpers add 3 per thread id % 4)
+    int bonus_mul = 170;        // history bonus: min(bonus_mul * depth - bonus_sub, bonus_max)
+    int bonus_sub = 80;
+    int bonus_max = 1700;
+    int qs_fut = 180;           // quiescence futility: eval + qs_fut
+    int corr_w_pawn = 48;       // CorrPlus weights in 1/128 (pawn, each side's non-pawn, minor, continuation)
+    int corr_w_nonpawn = 32;
+    int corr_w_minor = 24;
+    int corr_w_cont = 24;
 };
 extern TuneParams TUNE;
 void init_lmr();                                    // rebuilds the LMR table from TUNE
@@ -72,12 +99,21 @@ struct SearchFeatures {
     // Batch 3 (under test, off by default)
     bool doubt = false;        // the size of the correction-history adjustment widens pruning margins and trims LMR
     bool root_watch = false;   // root fail-lows lengthen the think; an interrupted iteration keeps a proven better move
+    // 5.2 long-time-control fixes (on by default; each is a hidden UCI option for A/B tests). In 5.1 the
+    // correction history learned from repetition draws and kept up to +-400 cp per table for the whole game, which
+    // locked lost endgames at 0.00 in CCRL 40/15 games (testing/LTC_Weakness).
+    bool corr_no_draw = true;  // CorrNoDraw: a node whose result is a draw score (0) teaches the correction nothing
+    int corr_cap = 128;        // CorrCap: cap of each correction table, cp (5.1: 400)
+    int corr_keep = 75;        // CorrDecay: % of every correction entry kept at the start of each search (5.1: 100)
+    bool nmp_verify = true;    // NMPVerify: at depth >= 16 a null-move cutoff is confirmed by a search without null moves
 };
 
 struct Options {
-    int hash_mb = 16;
+    int hash_mb = 256;
     int threads = 1;
     int move_overhead = 10;
+    int syzygy_probe_limit = 7;   // probe only positions with at most this many pieces
+    int syzygy_probe_depth = 1;   // in search, probe at the largest piece count only from this depth
     SearchFeatures features;
 };
 
@@ -111,6 +147,11 @@ struct SharedSearch {
     Options options;
     TimeManager tm;
     ThreadPool* pool = nullptr;
+    // Syzygy at the root (5.2): set by ThreadPool::start when the root is in the tablebases (the DTZ probe is not
+    // thread-safe, so only start() calls it). Every thread then plays this move instead of searching.
+    Move tb_root_move = NO_MOVE;
+    int tb_root_score = 0;
+    std::atomic<u64> tb_hits{0};
 };
 
 // One search thread (Lazy SMP). Thread 0 is the main thread: it manages time, reports and picks the move;
@@ -165,6 +206,7 @@ private:
     std::atomic<u64> nodes_{0};
     int seldepth_ = 0;
     int root_depth_ = 0;
+    int nmp_min_ply_ = 0;   // NMPVerify: no null move before this ply while a verification search runs
     bool silent_ = false;
     StackEntry stack_[MAX_PLY + 8];   // stack_[ply + 4]: four sentinel entries below the root
     Move pv_[MAX_PLY + 1][MAX_PLY + 1];

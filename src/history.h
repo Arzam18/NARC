@@ -10,7 +10,7 @@ namespace narc {
 
 constexpr int HISTORY_LIMIT = 16384;
 constexpr int CORR_SIZE = 16384;       // correction-history entries per side (power of two)
-constexpr int CORR_LIMIT = 16 * 400;   // corrections are capped at +-400 cp
+constexpr int CORR_LIMIT = 16 * 400;   // the largest cap CorrCap allows: +-400 cp (5.1's fixed cap)
 
 // Moves the value towards the bonus's sign, saturating smoothly at +-HISTORY_LIMIT.
 inline void history_update(i16& entry, int bonus) {
@@ -36,6 +36,18 @@ struct History {
     i16 cont_corr[12][64][12][64];       // [piece][to] two plies back -> [piece][to] one ply back
 
     void clear() { std::memset(this, 0, sizeof(*this)); }
+
+    // CorrDecay (5.2): at the start of each search every correction entry keeps keep_pct% of its value, so what
+    // was learned earlier in the game (another phase, other pieces) fades instead of steering later evaluations.
+    void decay_correction(int keep_pct) {
+        auto decay = [keep_pct](i16* e, size_t n) {
+            for (size_t i = 0; i < n; i++) e[i] = i16(e[i] * keep_pct / 100);
+        };
+        decay(&pawn_corr[0][0], sizeof(pawn_corr) / sizeof(i16));
+        decay(&nonpawn_corr[0][0][0], sizeof(nonpawn_corr) / sizeof(i16));
+        decay(&minor_corr[0][0], sizeof(minor_corr) / sizeof(i16));
+        decay(&cont_corr[0][0][0][0], sizeof(cont_corr) / sizeof(i16));
+    }
 };
 
 }  // namespace narc

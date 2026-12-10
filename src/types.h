@@ -7,6 +7,7 @@
 namespace narc {
 
 using u8 = std::uint8_t;
+using i8 = std::int8_t;
 using u16 = std::uint16_t;
 using u32 = std::uint32_t;
 using u64 = std::uint64_t;
@@ -74,6 +75,11 @@ constexpr int VALUE_INF = 32001;
 constexpr int VALUE_MATE = 32000;
 constexpr int VALUE_MATE_IN_MAX = VALUE_MATE - MAX_PLY;
 constexpr int VALUE_NONE = 32002;
+// Tablebase results (5.2): a proven win is VALUE_TB_WIN - ply, just below the mate range. Scores at or above
+// VALUE_TB_WIN_IN_MAX (mates included) are "decisive": stored relative to the node, never learned or pruned on.
+constexpr int VALUE_TB_WIN = VALUE_MATE_IN_MAX - 1;
+constexpr int VALUE_TB_WIN_IN_MAX = VALUE_TB_WIN - MAX_PLY;
+inline bool is_decisive(int s) { return s >= VALUE_TB_WIN_IN_MAX || s <= -VALUE_TB_WIN_IN_MAX; }
 
 std::string square_name(int s);
 std::string move_to_uci(Move m);

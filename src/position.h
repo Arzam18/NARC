@@ -76,7 +76,7 @@ public:
     bool attacked_by(Color by, int s, Bitboard occ) const;
 
     // Draw rules (repetition inside the game history counts once)
-    bool is_repetition() const;
+    bool is_repetition(int search_ply = 0) const;
     bool is_fifty_move_draw() const { return states_[ply_].halfmove >= 100; }
     bool insufficient_material() const;
 

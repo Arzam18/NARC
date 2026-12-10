@@ -17,6 +17,7 @@ TranspositionTable::~TranspositionTable() {
 
 void TranspositionTable::resize(size_t mb) {
     if (buckets_) ::operator delete[](buckets_, std::align_val_t(64));
+    mb_ = mb;
     count_ = std::max<size_t>(1, mb * 1024 * 1024 / sizeof(TTBucket));
     buckets_ = static_cast<TTBucket*>(::operator new[](count_ * sizeof(TTBucket), std::align_val_t(64)));
     clear();

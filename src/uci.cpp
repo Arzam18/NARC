@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <memory>
 #include <sstream>
@@ -18,6 +19,7 @@
 #include "nnue.h"
 #include "perft.h"
 #include "search.h"
+#include "syzygy.h"
 #include "tt.h"
 
 namespace narc {
@@ -27,7 +29,7 @@ namespace {
 #ifndef NARC_TAG
 #define NARC_TAG ""   // set by build.sh from TAG (e.g. the network: kb4, kb64)
 #endif
-constexpr const char* NAME = "NARC Genesys 5.1";
+constexpr const char* NAME = "NARC Singularity 6.1";
 constexpr const char* AUTHOR = "Madushan Dissanayake";
 constexpr const char* COUNTRY = "Sri Lanka";
 const std::string FULL_NAME = std::string(NAME) + (NARC_TAG[0] ? std::string(" ") + NARC_TAG : std::string());
@@ -110,6 +112,17 @@ void set_option(Options& opt, std::istringstream& in) {
         else if (name == "doubleextcap") opt.features.double_ext_cap = truthy();
         else if (name == "doubt") opt.features.doubt = truthy();             // batch 3 under test
         else if (name == "rootwatch") opt.features.root_watch = truthy();
+        else if (name == "corrnodraw") opt.features.corr_no_draw = truthy();   // 5.2 long time control fixes
+        else if (name == "corrcap") opt.features.corr_cap = std::clamp(std::stoi(value), 0, 400);
+        else if (name == "corrdecay") opt.features.corr_keep = std::clamp(std::stoi(value), 0, 100);
+        else if (name == "nmpverify") opt.features.nmp_verify = truthy();
+        else if (name == "syzygypath") {
+            const int n = tb::init(value);
+            out_line(n ? "info string Syzygy: " + std::to_string(n) + "-piece tablebases found"
+                       : "info string Syzygy: no tablebases loaded");
+        }
+        else if (name == "syzygyprobelimit") opt.syzygy_probe_limit = std::clamp(std::stoi(value), 0, 7);
+        else if (name == "syzygyprobedepth") opt.syzygy_probe_depth = std::clamp(std::stoi(value), 1, 100);
         else if (int* tp = tune_param(name)) {                              // SPSA-tuned search constants
             *tp = std::stoi(value);
             if (name == "lmr_base" || name == "lmr_div") init_lmr();
@@ -297,7 +310,62 @@ int relabel(ThreadPool& pool, const std::string& in_path, const std::string& out
     return 0;
 }
 
-// narc datagen <out.bin> <seed> <seconds> [play_nodes] [label_nodes] [keep_pct]
+// narc threats <in.bin> <out.thr>: for every 32-byte training record, its 32 DRNNUE06 threat-input bytes
+// (nnue::threat_bytes), in the same order; the trainer reads them next to the records (dev/tlh/train_tlht.py).
+int threats(const std::string& in_path, const std::string& out_path) {
+    std::FILE* in = std::fopen(in_path.c_str(), "rb");
+    std::FILE* out = std::fopen(out_path.c_str(), "wb");
+    if (!in || !out) {
+        std::printf("threats: cannot open files\n");
+        return 1;
+    }
+    auto pos = std::make_unique<Position>();
+    u8 rec[32], t[nnue::MAX_THREATS];
+    long n = 0;
+    while (std::fread(rec, 1, 32, in) == 32) {
+        u64 occ = 0;
+        for (int i = 0; i < 8; i++) occ |= u64(rec[i]) << (8 * i);
+        char board[64];
+        std::memset(board, 0, sizeof board);
+        int k = 0;
+        for (int sq = 0; sq < 64; sq++)
+            if (occ >> sq & 1) {
+                const int code = k & 1 ? rec[8 + k / 2] >> 4 : rec[8 + k / 2] & 15;
+                board[sq] = "PNBRQK??pnbrqk??"[code];
+                k++;
+            }
+        std::string fen;
+        for (int r = 7; r >= 0; r--) {
+            int empty = 0;
+            for (int f = 0; f < 8; f++) {
+                const char c = board[r * 8 + f];
+                if (!c) {
+                    empty++;
+                    continue;
+                }
+                if (empty) fen += char('0' + empty);
+                empty = 0;
+                fen += c;
+            }
+            if (empty) fen += char('0' + empty);
+            if (r) fen += '/';
+        }
+        fen += rec[27] ? " b - - 0 1" : " w - - 0 1";
+        if (!pos->set_fen(fen)) {
+            std::printf("threats: bad record %ld\n", n);
+            return 1;
+        }
+        nnue::threat_bytes(*pos, t);
+        std::fwrite(t, 1, nnue::MAX_THREATS, out);
+        n++;
+    }
+    std::fclose(in);
+    std::fclose(out);
+    std::printf("threats done: %ld records\n", n);
+    return 0;
+}
+
+// narc datagen <out.bin> <seed> <seconds> [play_nodes] [label_nodes] [keep_pct] [mode]
 // Self-play training records (the relabel layout; byte 26 = game result, 28 = record ordinal in the game, 29 = ply).
 // Diversity: every game opens with 8-9 random legal plies (kept only if a 1,000-node search scores it within
 // 200 cp), each game plays at play_nodes +-25%, and before ply 40 a move is random with probability 5% (one of up to
@@ -307,8 +375,14 @@ int relabel(ThreadPool& pool, const std::string& in_path, const std::string& out
 // Games end on mate, stalemate, repetition, fifty moves, insufficient material or ply 400; adjudicated as a win
 // after |score| >= 1000 for 4 plies, as a draw from ply 120 after |score| <= 8 for 12 plies.
 // Starts no new game once <seconds> have passed.
+// mode 1 ("odd", unusual positions): each game starts from a double-Chess960 setup (both back ranks shuffled
+// independently, bishops on opposite colours, no castling rights; 40% of games), the same plus unequal material
+// (30%), or the normal setup with unequal material (30%). Unequal material: 0-3 random pieces or pawns removed from
+// each side so that the totals (P 1, N 3, B 3, R 5, Q 9) differ by at most one pawn, e.g. N vs 3P, R vs B+2P,
+// Q vs R+B+P. Then 4-8 random plies, kept if a 1,000-node search scores it within 250 cp; random moves (still within
+// 100 cp of the best) with probability 8% up to ply 60. Mode 0 is the generator described above, unchanged.
 int datagen(ThreadPool& pool, const std::string& out_path, u64 seed, double limit_s, u64 play_nodes,
-            u64 label_nodes, int keep_pct) {
+            u64 label_nodes, int keep_pct, int mode) {
     std::FILE* out = std::fopen(out_path.c_str(), "wb");
     if (!out) {
         std::printf("datagen: cannot open %s\n", out_path.c_str());
@@ -323,15 +397,96 @@ int datagen(ThreadPool& pool, const std::string& out_path, u64 seed, double limi
     auto elapsed = [&t0]() { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
     long games = 0, positions = 0, wins = 0, draws = 0, losses = 0;
     std::vector<std::array<u8, 32>> recs;
+    auto odd_start = [&next]() {
+        char sq[64];
+        std::memset(sq, '.', sizeof sq);
+        const u64 kind = next() % 10;                 // 0-3 double 960, 4-6 double 960 + unequal material, 7-9 normal + unequal
+        for (int side = 0; side < 2; side++) {
+            char r[9] = "RNBQKBNR";
+            if (kind < 7) {
+                std::memset(r, ' ', 8);
+                r[2 * int(next() % 4)] = 'B';         // one bishop on each square colour
+                r[2 * int(next() % 4) + 1] = 'B';
+                auto put = [&](char p) {             // on the k-th empty square
+                    int k = int(next() % u64(std::count(r, r + 8, ' ')));
+                    for (int f = 0; f < 8; f++)
+                        if (r[f] == ' ' && k-- == 0) {
+                            r[f] = p;
+                            return;
+                        }
+                };
+                put('Q');
+                put('N');
+                put('N');
+                const char* rest = "RKR";            // king between the rooks
+                for (int f = 0; f < 8; f++)
+                    if (r[f] == ' ') r[f] = *rest++;
+            }
+            for (int f = 0; f < 8; f++) {
+                sq[(side ? 56 : 0) + f] = side ? char(std::tolower(r[f])) : r[f];
+                sq[(side ? 48 : 8) + f] = side ? 'p' : 'P';
+            }
+        }
+        if (kind >= 4) {
+            auto value = [](char p) {
+                switch (std::toupper(p)) {
+                    case 'P': return 1;
+                    case 'N': case 'B': return 3;
+                    case 'R': return 5;
+                    case 'Q': return 9;
+                    default: return 0;
+                }
+            };
+            for (int tries = 0; tries < 1000; tries++) {
+                char t[64];
+                std::memcpy(t, sq, sizeof t);
+                int lost[2] = {0, 0};
+                for (int side = 0; side < 2; side++)
+                    for (int n = int(next() % 4); n > 0; n--) {
+                        int s = int(next() % 64);
+                        while (t[s] == '.' || std::toupper(t[s]) == 'K' || bool(std::islower(t[s])) != bool(side))
+                            s = int(next() % 64);
+                        lost[side] += value(t[s]);
+                        t[s] = '.';
+                    }
+                if (lost[0] + lost[1] > 0 && std::abs(lost[0] - lost[1]) <= 1) {
+                    std::memcpy(sq, t, sizeof sq);
+                    break;
+                }
+            }
+        }
+        std::string fen;
+        for (int rank = 7; rank >= 0; rank--) {
+            int empty = 0;
+            for (int f = 0; f < 8; f++) {
+                const char c = sq[rank * 8 + f];
+                if (c == '.') {
+                    empty++;
+                    continue;
+                }
+                if (empty) fen += char('0' + empty);
+                empty = 0;
+                fen += c;
+            }
+            if (empty) fen += char('0' + empty);
+            if (rank) fen += '/';
+        }
+        return fen + " w - - 0 1";
+    };
     while (elapsed() < limit_s) {
         TT.clear();
         pool.new_game();
         // random opening, balanced by a short search
         int ply = 0;
         for (;;) {
-            pos->set_fen(Position::START_FEN);
+            if (mode == 1) {
+                pos->set_fen(odd_start());
+                if (pos->in_check() || pos->attacked_by(WHITE, pos->king_square(BLACK), pos->pieces())) continue;
+            } else {
+                pos->set_fen(Position::START_FEN);
+            }
             ply = 0;
-            const int n = 8 + int(next() % 2);
+            const int n = mode == 1 ? 4 + int(next() % 5) : 8 + int(next() % 2);
             bool ok = true;
             for (; ply < n && ok; ply++) {
                 MoveList list;
@@ -343,7 +498,7 @@ int datagen(ThreadPool& pool, const std::string& out_path, u64 seed, double limi
             generate_legal(*pos, list);
             if (!ok || list.size() == 0) continue;
             Move b = NO_MOVE;
-            if (std::abs(pool.label(*pos, 1000, b)) <= 200) break;
+            if (std::abs(pool.label(*pos, 1000, b)) <= (mode == 1 ? 250 : 200)) break;
         }
         const u64 play = play_nodes * (75 + next() % 51) / 100;
         recs.clear();
@@ -393,7 +548,7 @@ int datagen(ThreadPool& pool, const std::string& out_path, u64 seed, double limi
             }
             Move m = best;
             if (m == NO_MOVE) m = list[int(next() % u64(list.size()))];
-            else if (ply < 40 && next() % 100 < 5) {
+            else if (ply < (mode == 1 ? 60 : 40) && int(next() % 100) < (mode == 1 ? 8 : 5)) {
                 // a random move for variety, but not a blunder: within 100 cp of the best move by a short search
                 for (int t = 0; t < 3; t++) {
                     const Move r = list[int(next() % u64(list.size()))];
@@ -447,10 +602,11 @@ int uci_loop(int argc, char** argv) {
         else if (cmd == "legalcheck") legal_check(argc > 2 ? std::atoi(argv[2]) : 2000);
         else if (cmd == "relabel" && argc > 4) return relabel(*searcher, argv[2], argv[3], u64(std::atoll(argv[4])),
                                                                argc > 5 ? std::atof(argv[5]) : 0.0);
+        else if (cmd == "threats" && argc > 3) return threats(argv[2], argv[3]);
         else if (cmd == "datagen" && argc > 4)
             return datagen(*searcher, argv[2], u64(std::atoll(argv[3])), std::atof(argv[4]),
                            argc > 5 ? u64(std::atoll(argv[5])) : 2000, argc > 6 ? u64(std::atoll(argv[6])) : 20000,
-                           argc > 7 ? std::atoi(argv[7]) : 15);
+                           argc > 7 ? std::atoi(argv[7]) : 15, argc > 8 ? std::atoi(argv[8]) : 0);
         else std::cout << "unknown command " << cmd << " (bench [depth], perft <depth>, perftsuite)" << std::endl;
         return 0;
     }
@@ -463,10 +619,13 @@ int uci_loop(int argc, char** argv) {
         in >> cmd;
         if (cmd == "uci") {
             out_line("id name " + FULL_NAME + "\nid author " + AUTHOR +
-                     "\noption name Hash type spin default 16 min 1 max 65536"
+                     "\noption name Hash type spin default 256 min 1 max 65536"
                      "\noption name Threads type spin default 1 min 1 max 256"
                      "\noption name Move Overhead type spin default 10 min 0 max 5000"
                      "\noption name EvalFile type string default <embedded>"   // dev switches and tune constants: setoption only
+                     "\noption name SyzygyPath type string default <empty>"
+                     "\noption name SyzygyProbeLimit type spin default 7 min 0 max 7"
+                     "\noption name SyzygyProbeDepth type spin default 1 min 1 max 100"
                      "\nuciok");
         } else if (cmd == "isready") {
             out_line("readyok");
@@ -504,7 +663,9 @@ int uci_loop(int argc, char** argv) {
             ev->reset(*pos);
             out_line("eval " + std::to_string(ev->evaluate(*pos)) + " cp, network units " +
                      std::to_string(ev->units(*pos)) + " (side to move; full refresh " +
-                     std::to_string(nnue::Evaluator::units_full(*pos)) + ")");
+                     std::to_string(nnue::Evaluator::units_full(*pos)) + ")" +
+                     (nnue::network->kp_units ? ", draw units " + std::to_string(nnue::Evaluator::draw_units_full(*pos))
+                                              : std::string()));
         } else if (cmd == "nnuecheck") {
             int steps = 20000;
             in >> steps;

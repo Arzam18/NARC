@@ -53,23 +53,25 @@ public:
     void store(u64 key, int ply, Move move, int score, int eval, int depth, Bound bound, bool pv, bool pv_flag = false);
     void prefetch(u64 key) const { __builtin_prefetch(bucket(key)); }
     int hashfull() const;   // permille of recent entries in the first 1000 buckets
+    size_t size_mb() const { return mb_; }
 
 private:
     TTBucket* bucket(u64 key) const { return &buckets_[(unsigned __int128)key * count_ >> 64]; }
     TTBucket* buckets_ = nullptr;
     size_t count_ = 0;
+    size_t mb_ = 0;
     u8 generation_ = 0;
 };
 
 extern TranspositionTable TT;
 
-// Mate scores are stored relative to the node, used relative to the root.
+// Mate and tablebase scores are stored relative to the node, used relative to the root.
 inline int score_to_tt(int s, int ply) {
-    return s >= VALUE_MATE_IN_MAX ? s + ply : s <= -VALUE_MATE_IN_MAX ? s - ply : s;
+    return s >= VALUE_TB_WIN_IN_MAX ? s + ply : s <= -VALUE_TB_WIN_IN_MAX ? s - ply : s;
 }
 inline int score_from_tt(int s, int ply) {
     if (s == VALUE_NONE) return s;
-    return s >= VALUE_MATE_IN_MAX ? s - ply : s <= -VALUE_MATE_IN_MAX ? s + ply : s;
+    return s >= VALUE_TB_WIN_IN_MAX ? s - ply : s <= -VALUE_TB_WIN_IN_MAX ? s + ply : s;
 }
 
 }  // namespace narc

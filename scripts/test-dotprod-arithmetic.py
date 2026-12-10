@@ -33,7 +33,17 @@ for acc in (-32768, -1, 0, 1, 254, 255, 256, 32767):
         assert scalar(acc, weight) == udot_decomposition(acc, weight), (acc, weight)
 for _ in range(100_000):
     acc = rng.randint(-32768, 32767)
-    # DRNNUE08 parser requires these output weights to lie in [-127, 127].
-    weight = rng.randint(-127, 127)
+    # DRNNUE08 output weights are signed int16; exercise the entire serialized range.
+    weight = rng.randint(-32768, 32767)
     assert scalar(acc, weight) == udot_decomposition(acc, weight), (acc, weight)
-print("UDOT SCReLU decomposition: all edge cases and 100,000 randomized signed-int8-range weights matched exactly")
+
+# Check full-vector accumulation at the network's maximum hidden width.
+for _ in range(2_000):
+    activations = [rng.randint(-32768, 32767) for _ in range(1024)]
+    weights = [rng.randint(-32768, 32767) for _ in range(1024)]
+    expected = sum(scalar(a, w) for a, w in zip(activations, weights))
+    actual = sum(udot_decomposition(a, w) for a, w in zip(activations, weights))
+    assert expected == actual
+    assert -(1 << 63) < actual < (1 << 63)
+
+print("UDOT SCReLU decomposition: edge cases, 100,000 randomized full-int16 weights, and 2,000 full-width vector sums matched exactly")

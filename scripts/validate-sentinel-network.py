@@ -65,8 +65,9 @@ def main() -> int:
         if digest != wanted:
             raise SystemExit(f"ERROR: network SHA-256 mismatch: expected {wanted}, got {digest}")
 
-    # The parser requires every output head's weights to fit signed int8; check the
-    # three sets here as well, so a bad network is rejected before the C++ loader.
+    # Report the output-head ranges for diagnostics. DRNNUE08 stores them as
+    # signed int16; values outside [-127,127] are valid and are handled exactly
+    # by the widened NEON / UDOT decomposition kernels.
     off = 60 + 2 * 768 * shared + 2 * inputs * (hidden - shared) + 2 * hidden
     off += 2 * pawn_features * pawn_units + 2 * pawn_units
     output_main_count = pb * hidden
@@ -83,12 +84,15 @@ def main() -> int:
     off += 2 * output_pawn_count
     draw_kp = memoryview(data)[off:off + 2 * output_kp_count]
 
+    def weight_range(block: memoryview) -> tuple[int, int]:
+        values = struct.unpack("<" + "h" * (len(block) // 2), block)
+        return min(values), max(values)
+
     for label, block in (("main output", output_main), ("pawn output", output_pawn),
                          ("king-pawn output", output_kp), ("draw pawn", draw_pawn),
                          ("draw king-pawn", draw_kp)):
-        values = struct.unpack("<" + "h" * (len(block) // 2), block)
-        if any(value < -127 or value > 127 for value in values):
-            raise SystemExit(f"ERROR: {label} weights exceed the parser's signed-int8-compatible range [-127,127]")
+        low, high = weight_range(block)
+        print(f"{label} signed-int16 range: [{low}, {high}]")
 
     print(f"Validated NARC DRNNUE08 Sentinel network: {path}")
     print(f"Size: {len(data):,} bytes")

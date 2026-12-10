@@ -143,23 +143,10 @@ bool parse07(const unsigned char* data, size_t size, Network& net, std::string& 
         net.draw_kp = alloc16(pb * ku);
         take(net.draw_kp, pb * ku);
         std::memcpy(net.draw_b, data + off, 4 * PL_BUCKETS);
-        for (const i16* t : {net.pl_kp_out, net.draw_pawn, net.draw_kp})
-            for (size_t i = 0; i < pb * (t == net.draw_pawn ? pu : ku); i++)
-                if (t[i] < -127 || t[i] > 127) {
-                    error = "output weights out of range";
-                    return false;
-                }
     }
-    for (size_t i = 0; i < size_t(PL_BUCKETS) * 2 * h; i++)   // the SCReLU kernel needs |w| <= 127
-        if (net.pl_out_w[i] < -127 || net.pl_out_w[i] > 127) {
-            error = "output weights out of range";
-            return false;
-        }
-    for (size_t i = 0; i < size_t(PL_BUCKETS) * 2 * pu; i++)
-        if (net.pl_pawn_out[i] < -127 || net.pl_pawn_out[i] > 127) {
-            error = "output weights out of range";
-            return false;
-        }
+    // DRNNUE07/08 output heads are serialized as signed int16. Do not impose the
+    // old int8 trainer's [-127,127] restriction here: AVX2, NEON, DotProd, and
+    // scalar paths below now accumulate the full int16 range exactly.
     std::memset(net.out_w, 0, sizeof(net.out_w));   // the 8-bucket tables are not used by DRNNUE07
     std::memset(net.out_b, 0, sizeof(net.out_b));
     return true;
@@ -384,33 +371,33 @@ inline void update(i16* dst, i16* dst2, const i16* src, const Row* adds, int na,
 #endif
 }
 
-// Sum over both perspectives of clamp(acc, 0, QA)^2 * w, exactly. Per-lane i32 sums are bounded: within one
-// perspective each lane adds H / 8 products of at most 255 * 255 * 127 (128 products, 1.06e9, at H = 1024), below
-// 2^31; each perspective's lanes are folded into the i64 total separately.
+// Sum over both perspectives of clamp(acc, 0, QA)^2 * signed-int16 weight, exactly.
+// Products fit signed i32 individually (255 * 32768 * 255 < INT32_MAX); accumulators are i64.
 template <int H>
 inline i64 screlu_dot(const i16* us, const i16* them, const i16* w_us, const i16* w_them) {
-    static_assert(H % 16 == 0 && H <= 1024, "the i32 lane sums are proven only up to 1024");
+    static_assert(H % 16 == 0 && H <= 1024, "SCReLU kernels support widths up to 1024");
     i64 total = 0;
 #if defined(__AVX2__)
-    const __m256i zero = _mm256_setzero_si256(), qa = _mm256_set1_epi16(QA);
+    const __m128i zero = _mm_setzero_si128(), qa = _mm_set1_epi16(QA);
     for (int side = 0; side < 2; side++) {
         const i16* a = side ? them : us;
         const i16* w = side ? w_them : w_us;
-        __m256i sum = _mm256_setzero_si256(), sum2 = _mm256_setzero_si256();   // two chains, 32 values a step
-        for (int i = 0; i < H; i += 32) {
-            __m256i x = _mm256_load_si256(reinterpret_cast<const __m256i*>(a + i));
-            __m256i y = _mm256_load_si256(reinterpret_cast<const __m256i*>(a + i + 16));
-            x = _mm256_min_epi16(_mm256_max_epi16(x, zero), qa);
-            y = _mm256_min_epi16(_mm256_max_epi16(y, zero), qa);
-            __m256i wx = _mm256_mullo_epi16(x, _mm256_load_si256(reinterpret_cast<const __m256i*>(w + i)));
-            __m256i wy = _mm256_mullo_epi16(y, _mm256_load_si256(reinterpret_cast<const __m256i*>(w + i + 16)));
-            sum = _mm256_add_epi32(sum, _mm256_madd_epi16(wx, x));
-            sum2 = _mm256_add_epi32(sum2, _mm256_madd_epi16(wy, y));
+        __m256i sum_lo = _mm256_setzero_si256(), sum_hi = _mm256_setzero_si256();
+        for (int i = 0; i < H; i += 8) {
+            __m128i x16 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(a + i));
+            const __m128i w16 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(w + i));
+            x16 = _mm_min_epi16(_mm_max_epi16(x16, zero), qa);
+            const __m256i x32 = _mm256_cvtepi16_epi32(x16);
+            const __m256i w32 = _mm256_cvtepi16_epi32(w16);
+            const __m256i product = _mm256_mullo_epi32(_mm256_mullo_epi32(x32, w32), x32);
+            sum_lo = _mm256_add_epi64(sum_lo, _mm256_cvtepi32_epi64(_mm256_castsi256_si128(product)));
+            sum_hi = _mm256_add_epi64(sum_hi, _mm256_cvtepi32_epi64(_mm256_extracti128_si256(product, 1)));
         }
-        sum = _mm256_add_epi32(sum, sum2);
-        alignas(32) i32 lanes[8];
-        _mm256_store_si256(reinterpret_cast<__m256i*>(lanes), sum);
-        for (i32 l : lanes) total += l;
+        alignas(32) i64 low[4], high[4];
+        _mm256_store_si256(reinterpret_cast<__m256i*>(low), sum_lo);
+        _mm256_store_si256(reinterpret_cast<__m256i*>(high), sum_hi);
+        for (i64 value : low) total += value;
+        for (i64 value : high) total += value;
     }
 #elif defined(__aarch64__) && defined(__ARM_FEATURE_DOTPROD)
     // Exact UDOT decomposition for clamp(acc, 0, 255)^2 * signed_i16_weight.
@@ -639,8 +626,8 @@ const NnzTable NNZ_TABLE;
 
 // The DRNNUE05 kernel for the trained shape (L1 = 16, L2 = 32), every layer in AVX2. Same integer results as mlp().
 // It also computes the linear SCReLU output (screlu_dot) in the same pass over the accumulators, so each value is
-// loaded and clamped once; `linear` receives that sum. Exact: per side, each of the four i32 chains adds H / 32
-// products c * c * w <= 255 * 255 * 127 per lane (<= 2.7e8 for H = 1024), so their sum stays below 2^31.
+// loaded and clamped once; `linear` receives that sum. The SCReLU output uses the separate widened i64 accumulator
+// so the complete signed-int16 output-weight range remains exact.
 template <int H>
 inline i64 mlp16x32(const Network& net, int bucket, const i16* us, const i16* them, const u8* threats,
                     i64& linear) {
@@ -860,8 +847,8 @@ void kp_lane(const Network& net, const Position& pos, i16 (*acc)[MAX_KP_UNITS]) 
     }
 }
 
-inline i32 screlu_small(const i16* us, const i16* them, const i16* w, int n) {   // |sum| < 2^31 for n <= 128
-    i32 total = 0;
+inline i64 screlu_small(const i16* us, const i16* them, const i16* w, int n) {
+    i64 total = 0;
     for (int side = 0; side < 2; side++) {
         const i16* a = side ? them : us;
         for (int i = 0; i < n; i++) {

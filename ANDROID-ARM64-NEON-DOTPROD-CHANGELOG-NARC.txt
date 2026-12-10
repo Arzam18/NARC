@@ -10,13 +10,28 @@ Changes:
 - Added an exact baseline NEON SCReLU output dot-product kernel. Full signed
   int16 weights are retained; no quantization is introduced.
 - Added an exact ARMv8.2 DotProd UDOT decomposition for the main SCReLU output.
-  It uses the new Sentinel parser's validated [-127,127] output weight range.
+  The decomposition preserves the entire serialized signed-int16 weight range,
+  including weights outside [-127,127], without model quantization.
+- Corrected the AVX2 SCReLU output kernel to widen products and accumulate in
+  int64, avoiding the old int16 intermediate overflow for full-range weights.
+- Widened the auxiliary pawn, king-pawn and draw-head SCReLU accumulators to
+  int64 and removed the obsolete signed-int8 range restriction from DRNNUE07/08.
+- Updated the Sentinel validator to report signed-int16 output ranges rather
+  than rejecting values outside [-127,127].
 - Kept x86 AVX2 and generic scalar paths intact. New pawn and king-pawn heads
   remain on their portable source implementation.
 - Added Android-specific persistent pthread search workers with an explicit
   4 MiB stack. Desktop std::thread behavior is unchanged.
 - Added a network validator for DRNNUE08 Sentinel shape, exact serialized size,
-  optional SHA-256, and signed-int8-compatible output heads.
+  optional SHA-256, and diagnostic signed-int16 output-head ranges.
+
+Fix #1 — preserve full signed-int16 DRNNUE08 outputs:
+- Removed the obsolete parser and CI validator restriction to [-127,127].
+- Reworked AVX2 SCReLU products to widen to int32 and accumulate into int64.
+- Kept baseline NEON's full-int16 widened product path and DotProd's exact
+  signed-int16 UDOT decomposition; no weights are clamped or quantized.
+- Widened portable pawn/king-pawn/draw SCReLU accumulation to int64.
+- Added an AVX2 differential test against the scalar formula.
 - Added Android NDK r27c / API 24 Bionic builds for baseline NEON and DotProd,
   including 16 KiB ELF segment checks, Android linker checks, shared C++ runtime
   checks, and disassembly checks for NEON/UDOT presence.

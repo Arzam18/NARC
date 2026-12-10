@@ -12,8 +12,13 @@
 - The DotProd SCReLU path uses an exact UDOT decomposition. It splits the
   unsigned activation-square bytes and the signed int16 output weights into
   unsigned-byte components with a signed-high-byte bias correction.
-- DRNNUE08 parser bounds the main and auxiliary output heads to [-127,127]. The
-  network validation script checks the same range before compiling either build.
+- DRNNUE08 output heads are serialized as signed int16. The initial workflow
+  incorrectly assumed they were restricted to [-127,127]; the supplied 6.1
+  network disproved that assumption. The parser now accepts the complete signed
+  int16 range. Main SCReLU uses exact widened arithmetic on AVX2 and NEON, and
+  an exact four-UDOT decomposition on ARMv8.2. Auxiliary pawn, king-pawn and
+  draw heads accumulate in int64. The validator reports the observed ranges
+  instead of rejecting valid full-range weights.
 - Pawn and king-pawn output heads remain on the portable source implementation.
 
 ## Network requirement
@@ -65,13 +70,23 @@ watermark. A deep-search stress test in DroidFish remains necessary.
 - Stack source audit passed.
 - Clang 17 `-fstack-usage` audit passed: 442,464-byte conservative recursive
   frame budget under the 4 MiB configured stack.
-- UDOT arithmetic decomposition passed edge cases and 100,000 deterministic
-  randomized comparisons against the scalar expression.
+- UDOT arithmetic decomposition passed edge cases, 100,000 deterministic
+  randomized full-int16 comparisons, and 2,000 full-width vector-sum checks.
+- The exact AVX2 full-int16 SCReLU implementation passed edge cases and 1,000
+  randomized 1024-wide differential tests against the scalar expression.
+- The network validator accepted a synthetic, size/shape-correct DRNNUE08 file
+  with main and auxiliary output values 300, -512, 1024, -2048 and 4096. The
+  fixture verified that full-int16 weights are no longer rejected; it is not
+  the trained Sentinel network and is not included in the deliverables.
+- All engine C++ translation units passed x86 AVX2 syntax checks after the
+  full-int16 parser and arithmetic changes; the modified `src/nnue.cpp` also
+  compiled to an optimized AVX2 object.
 - Isolated AArch64 Clang code-generation checks confirmed NEON instructions in
   the baseline kernel and UDOT instructions in the DotProd kernel; baseline
   code had no UDOT.
-- Workflow YAML parsed; all seven inline workflow shell blocks and the build shell
-  scripts passed `bash -n`; Python validators passed bytecode compilation.
+- Workflow YAML parsed; all inline workflow shell blocks and build shell scripts
+  passed `bash -n`; Python validators passed bytecode compilation. The workflow
+  now runs the AVX2 differential test as part of host validation.
 - Modified-only and complete-source archives were checked for integrity.
 
 ## Not yet verified
@@ -83,5 +98,6 @@ watermark. A deep-search stress test in DroidFish remains necessary.
 - DroidFish UCI startup, NNUE evaluation, multi-thread behavior, and deep-search
   stack stress on a physical Android device.
 
-The temporary zero-parameter network fixture used only for local source/build
-validation was removed before packaging and is not included in either archive.
+The temporary zero-parameter and signed-int16 test fixtures used only for local
+validator/build investigation were removed before packaging and are not included
+in either archive. The actual trained 6.1 network is still required in CI.

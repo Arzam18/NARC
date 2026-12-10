@@ -1,6 +1,6 @@
 # NARC Genesys
 
-<p align="center"><img src="assets/NARC_Singularity.png" alt="NARC Singularity" width="640"></p>
+<p align="center"><img src="assets/NARC_Singularity.jpeg" alt="NARC Singularity" width="640"></p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Strength-3600%2B-brightgreen" alt="Strength: 3600+ blitz">

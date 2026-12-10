@@ -1,0 +1,174 @@
+name: NARC Singularity Android ARM64
+
+on:
+  workflow_dispatch:
+    inputs:
+      network_url:
+        description: "Optional direct URL for the NARC 6.1 DRNNUE08 network; otherwise use networks/narc-sentinel.nnue in the repository"
+        required: false
+        type: string
+      network_sha256:
+        description: "Optional SHA-256 of the exact 6.1 network (recommended when using network_url)"
+        required: false
+        type: string
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/android.yml'
+      - 'src/**'
+      - 'scripts/**'
+      - 'networks/**'
+      - 'build.sh'
+      - 'README.md'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/android.yml'
+      - 'src/**'
+      - 'scripts/**'
+      - 'networks/**'
+      - 'build.sh'
+      - 'README.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: narc-singularity-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    name: NARC Singularity 6.1 Android ARM64 NEON and DotProd
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      ANDROID_NDK_VERSION: r27c
+      ANDROID_API: 24
+      NETWORK_PATH: networks/narc-sentinel.nnue
+
+    steps:
+      - name: Checkout NARC Singularity source
+        uses: actions/checkout@v4
+
+      - name: Install build and validation tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y g++ gcc make python3 curl unzip file binutils
+
+      - name: Install Android NDK r27c directly
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE="$RUNNER_TEMP/android-ndk-${ANDROID_NDK_VERSION}-linux.zip"
+          curl --fail --show-error --location \
+            --retry 8 --retry-all-errors --retry-delay 3 \
+            --connect-timeout 30 --max-time 1200 \
+            "https://dl.google.com/android/repository/android-ndk-${ANDROID_NDK_VERSION}-linux.zip" \
+            --output "$ARCHIVE"
+          unzip -q "$ARCHIVE" -d "$GITHUB_WORKSPACE"
+          NDK="$GITHUB_WORKSPACE/android-ndk-${ANDROID_NDK_VERSION}"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$TOOLCHAIN/aarch64-linux-android${ANDROID_API}-clang++"
+          test -x "$TOOLCHAIN/llvm-readelf"
+          test -x "$TOOLCHAIN/llvm-objdump"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_TOOLCHAIN=$TOOLCHAIN" >> "$GITHUB_ENV"
+
+      - name: Audit Android compiler-generated search stack usage
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/stack-audit
+          "$ANDROID_TOOLCHAIN/aarch64-linux-android${ANDROID_API}-clang++" \
+            -std=c++20 -O3 -DNDEBUG -pthread -fstack-usage \
+            -march=armv8-a+simd -Isrc/fathom \
+            -c src/search.cpp -o build/stack-audit/search.o
+          test -s build/stack-audit/search.su
+          python3 scripts/check-android-stack.py --stack-usage build/stack-audit/search.su
+
+      - name: Acquire and verify the 6.1 Sentinel network
+        env:
+          NETWORK_URL: ${{ inputs.network_url }}
+          NETWORK_SHA256: ${{ inputs.network_sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p networks
+          if [[ -n "${NETWORK_URL:-}" ]]; then
+            curl --fail --show-error --location \
+              --retry 8 --retry-all-errors --retry-delay 3 \
+              --connect-timeout 30 --max-time 1200 \
+              "$NETWORK_URL" --output "$NETWORK_PATH"
+          fi
+          if [[ ! -s "$NETWORK_PATH" ]]; then
+            echo "::error::The 6.1 Sentinel network is not included in this source archive. Add it as $NETWORK_PATH or provide network_url when dispatching the workflow."
+            exit 1
+          fi
+          if [[ -n "${NETWORK_SHA256:-}" ]]; then
+            python3 scripts/validate-sentinel-network.py "$NETWORK_PATH" --sha256 "$NETWORK_SHA256"
+          else
+            python3 scripts/validate-sentinel-network.py "$NETWORK_PATH"
+            echo "::warning::Network structure was validated, but no externally supplied SHA-256 was provided."
+          fi
+
+      - name: Run host correctness and stack checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n scripts/build-android.sh
+          python3 -m py_compile scripts/validate-sentinel-network.py scripts/check-android-stack.py
+          python3 scripts/check-android-stack.py
+          python3 scripts/test-dotprod-arithmetic.py
+          mkdir -p build/host
+          cc -std=gnu11 -O2 -DNDEBUG -pthread -Isrc/fathom \
+            -c src/fathom/tbprobe.c -o build/host/tbprobe.o
+          g++ -std=c++20 -O2 -DNDEBUG -pthread -march=x86-64 \
+            -Isrc/fathom "-DNARC_NET=\"$GITHUB_WORKSPACE/$NETWORK_PATH\"" \
+            -DNARC_TAG='"host-validation"' src/*.cpp build/host/tbprobe.o \
+            -o build/host/narc-singularity
+          build/host/narc-singularity perftsuite | tee build/host/perftsuite.log
+          printf 'uci\nisready\nquit\n' | build/host/narc-singularity | tee build/host/uci.log
+          grep -q '^uciok$' build/host/uci.log
+          grep -q '^readyok$' build/host/uci.log
+
+      - name: Build Android Bionic ARM64 NEON and DotProd
+        shell: bash
+        env:
+          ANDROID_API: ${{ env.ANDROID_API }}
+          NET: ${{ github.workspace }}/networks/narc-sentinel.nnue
+          NETWORK_SHA256: ${{ inputs.network_sha256 }}
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_HOME ANDROID_API NET NETWORK_SHA256
+          bash scripts/build-android.sh all
+
+      - name: Publish build summary
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo '### NARC Singularity 6.1 Android builds'
+            echo '- ARM64 Bionic / Android API 24'
+            echo '- Baseline: ARMv8-A NEON, DotProd disabled'
+            echo '- Optimized: ARMv8.2-A DotProd, exact UDOT SCReLU kernel'
+            echo '- Both binaries embed the validated DRNNUE08 Sentinel network.'
+            echo '- Android search worker uses an explicit 4 MiB pthread stack.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Android ARM64 binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: NARC-Singularity-6.1-Android-ARM64-NEON-and-DotProd
+          path: |
+            build/android-arm64/neon/narc-singularity-6.1-android-arm64-neon
+            build/android-arm64/neon/BUILD-INFO.txt
+            build/android-arm64/neon/SHA256SUMS
+            build/android-arm64/dotprod/narc-singularity-6.1-android-arm64-dotprod
+            build/android-arm64/dotprod/BUILD-INFO.txt
+            build/android-arm64/dotprod/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 9

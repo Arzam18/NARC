@@ -36,7 +36,10 @@ fi
 python3 scripts/check-android-stack.py
 
 build_one() {
-  local variant="$1" arch="$2" out_dir="$OUT_ROOT/$variant"
+  # With `set -u`, do not reference $variant in the same `local` statement
+  # that assigns it: Bash expands all right-hand sides before assignments.
+  local variant="$1" arch="$2"
+  local out_dir="$OUT_ROOT/$variant"
   local out="$out_dir/narc-singularity-6.1-android-arm64-$variant"
   local tbobj="$out_dir/tbprobe.o"
   mkdir -p "$out_dir"

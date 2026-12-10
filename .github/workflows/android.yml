@@ -122,6 +122,10 @@ jobs:
           python3 -m py_compile scripts/validate-sentinel-network.py scripts/check-android-stack.py
           python3 scripts/check-android-stack.py
           python3 scripts/test-dotprod-arithmetic.py
+          g++ -std=c++20 -O3 -mavx2 -Wall -Wextra -Wpedantic \
+            scripts/test-avx2-screlu.cpp -o build-avx2-screlu-test
+          ./build-avx2-screlu-test
+          rm -f build-avx2-screlu-test
           mkdir -p build/host
           cc -std=gnu11 -O2 -DNDEBUG -pthread -Isrc/fathom \
             -c src/fathom/tbprobe.c -o build/host/tbprobe.o
